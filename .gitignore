@@ -1,0 +1,4 @@
+build/
+MacApp/.build/
+Firmware/Esp32Kvm/Secrets.h
+.DS_Store

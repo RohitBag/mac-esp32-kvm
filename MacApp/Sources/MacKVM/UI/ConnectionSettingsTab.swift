@@ -1,0 +1,121 @@
+import SwiftUI
+
+public struct ConnectionSettingsTab: View {
+    @ObservedObject var appState: AppState
+    @State private var serialPorts: [String] = USBSerialTransport.availableSerialPorts()
+
+    public init(appState: AppState) {
+        self.appState = appState
+    }
+
+    public var body: some View {
+        Form {
+            Section("Transport Mode") {
+                Picker("Transport", selection: $appState.transportMode) {
+                    ForEach(TransportMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                HStack {
+                    Button("Re-Sync ESP32 Mode") {
+                        appState.syncESP32ModeAndReconnect(toSerial: appState.transportMode == .usbSerial)
+                    }
+                    Spacer()
+                    if let rate = appState.bleRateLabel, appState.bleConnected {
+                        Text("BLE: \(rate)")
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if appState.transportMode == .wifiUDP {
+                wifiSection
+                WifiProvisionSection(serialPorts: $serialPorts)
+            } else {
+                serialSection
+            }
+
+            Section("Autonomous Keep-Awake") {
+                Toggle(isOn: $appState.keepAwakeEnabled) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keep my other PC awake")
+                        Text("Runs autonomously on ESP32 even when this Mac is asleep")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Picker("Interval Preset", selection: $appState.keepAwakePreset) {
+                    ForEach(KeepAwakePreset.allCases) { preset in
+                        Text(preset.displayName).tag(preset)
+                    }
+                }
+                .disabled(!appState.keepAwakeEnabled)
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 4)
+    }
+
+    private var wifiSection: some View {
+        Section("ESP32 Wi-Fi Endpoint") {
+            if appState.discoveredDevices.isEmpty {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Scanning mDNS (_esp32kvm._udp.local)...")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ForEach(appState.discoveredDevices) { device in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(device.name)
+                            Text("\(device.host):\(device.port)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Use") {
+                            appState.selectDiscoveredDevice(device)
+                        }
+                    }
+                }
+            }
+
+            Toggle("Use manual host / IP override", isOn: $appState.useManualHost)
+
+            HStack {
+                TextField("Host or IP", text: $appState.manualHost)
+                    .textFieldStyle(.roundedBorder)
+                TextField("Port", value: $appState.port, format: .number)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 76)
+            }
+        }
+    }
+
+    private var serialSection: some View {
+        Section("USB-Serial Bridge (Zero Radio Contention)") {
+            HStack {
+                Picker("Serial Device", selection: $appState.serialPortPath) {
+                    if !serialPorts.contains(appState.serialPortPath) {
+                        Text(appState.serialPortPath).tag(appState.serialPortPath)
+                    }
+                    ForEach(serialPorts, id: \.self) { port in
+                        Text(port).tag(port)
+                    }
+                }
+                Button("Refresh") {
+                    serialPorts = USBSerialTransport.availableSerialPorts()
+                }
+            }
+            Text("Note: Keep-Awake while MacBook lid is closed requires external USB wall power.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
