@@ -78,7 +78,17 @@ MacKVM pairs a lightweight native macOS Menu Bar app with an inexpensive **ESP32
 2. Select **`HP 240 Bluetooth Mouse`** and pair.
    *(If you previously paired the ESP32 under a different name, remove/forget the old Bluetooth entry on that device first.)*
 
-### Step 3: Build & Launch the Mac App
+### Step 3: Install or Build the Mac App
+
+**Option A — Download Prebuilt App (Fastest):**
+1. Download `MacKVM-macOS-Universal.zip` from the [GitHub Releases](https://github.com/RohitBag/mac-esp32-kvm/releases) page and unzip it.
+2. Move `MacKVM.app` to `/Applications/`, clear macOS quarantine for the ad-hoc build, and open it:
+   ```bash
+   xattr -cr /Applications/MacKVM.app
+   open /Applications/MacKVM.app
+   ```
+
+**Option B — Build from Source:**
 ```bash
 chmod +x scripts/build_app.sh
 ./scripts/build_app.sh

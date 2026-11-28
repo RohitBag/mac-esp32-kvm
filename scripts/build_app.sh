@@ -12,9 +12,14 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 echo "==> Building $APP_NAME ($BUILD_CONFIG)..."
 cd "$PKG_DIR"
-swift build -c "$BUILD_CONFIG" --arch arm64
+ARCH_FLAGS=(--arch arm64)
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  ARCH_FLAGS=(--arch arm64 --arch x86_64)
+fi
 
-BIN_PATH="$(swift build -c "$BUILD_CONFIG" --arch arm64 --show-bin-path)/${APP_NAME}"
+swift build -c "$BUILD_CONFIG" "${ARCH_FLAGS[@]}"
+
+BIN_PATH="$(swift build -c "$BUILD_CONFIG" "${ARCH_FLAGS[@]}" --show-bin-path)/${APP_NAME}"
 if [[ ! -f "$BIN_PATH" ]]; then
   echo "Error: Binary not found at $BIN_PATH" >&2
   exit 1
