@@ -44,68 +44,44 @@ MacKVM pairs a lightweight native macOS Menu Bar app with an inexpensive **ESP32
 
 ## What You Need
 
-1. **Host Mac:** macOS 13.0+ (Ventura or newer; Apple Silicon recommended) with Xcode or Xcode Command Line Tools (`swift`, `codesign`).
+1. **Host Mac:** macOS 13.0+ (Ventura or newer; works on Apple Silicon & Intel via the Universal `.dmg`—no Xcode needed unless building from source).
 2. **Hardware:** Any standard **ESP32-WROOM-32** dev board + USB cable *(plus a USB wall charger if using lid-closed Keep-Awake)*.
-3. **ESP32 Toolchain:** [Arduino IDE 2.x](https://www.arduino.cc/en/software) (includes `arduino-cli`) with:
-   - **esp32** board package (`3.x`) installed in Boards Manager
-   - **NimBLE-Arduino** library (`2.x`) installed in Library Manager
-4. **Target PC / Device:** Any computer or device with Bluetooth (Windows 10/11, Linux, macOS, ChromeOS, etc.).
+3. **ESP32 Software:** [Arduino IDE 2.x](https://www.arduino.cc/en/software) with **esp32** board package (`3.x`) and **NimBLE-Arduino** (`2.x`).
+4. **Target PC / Device:** Any computer or device with Bluetooth.
 
 ---
 
 ## Quick Start
 
-### Step 1: Configure & Flash the ESP32
-1. Copy the Wi-Fi config template (gitignored so your password stays local):
-   ```bash
-   cp Firmware/Esp32Kvm/Secrets.h.example Firmware/Esp32Kvm/Secrets.h
-   ```
-   Open `Firmware/Esp32Kvm/Secrets.h` and set your 2.4 GHz `WIFI_SSID` and `WIFI_PASSWORD`.
-2. Install `NimBLE-Arduino` if not installed yet:
-   ```bash
-   "/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli" lib install "NimBLE-Arduino"
-   ```
-3. Plug the ESP32 into your Mac via USB, find its port (`board list`), and flash:
-   ```bash
-   "/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli" board list
-   chmod +x scripts/build_firmware.sh
-   ESP32_PORT=/dev/cu.usbserial-XXXX ./scripts/build_firmware.sh
-   ```
-   *(Or open `Firmware/Esp32Kvm/Esp32Kvm.ino` in Arduino IDE → Board: **ESP32 Dev Module** → Partition Scheme: **Minimal SPIFFS (1.9MB APP with OTA)** → Upload Speed: **115200** → **Upload**.)*
-
-### Step 2: Pair with Your Target PC / Device
-1. On your target computer (Windows, Linux, macOS, etc.), open **Bluetooth Settings → Add / Pair New Device**.
-2. Select **`HP 240 Bluetooth Mouse`** and pair.
-   *(If you previously paired the ESP32 under a different name, remove/forget the old Bluetooth entry on that device first.)*
-
-### Step 3: Install or Build the Mac App
-
-**Option A — Download Prebuilt DMG Installer (Fastest):**
-1. Download `MacKVM-macOS-Universal.dmg` from the [GitHub Releases](https://github.com/RohitBag/mac-esp32-kvm/releases) page, open it, and drag `MacKVM.app` into **Applications**.
-2. Clear macOS quarantine for the ad-hoc build and launch it:
+### Step 1: Install the Mac App (DMG)
+1. Download **`MacKVM-macOS-Universal.dmg`** from [GitHub Releases](https://github.com/RohitBag/mac-esp32-kvm/releases), open it, and drag **`MacKVM.app`** into **Applications**.
+2. Clear macOS quarantine (since the release is ad-hoc signed) and launch it:
    ```bash
    xattr -cr /Applications/MacKVM.app
    open /Applications/MacKVM.app
    ```
+3. Click the **circuit-board icon** in the top-right Menu Bar → **Settings... → Permissions** and grant **Accessibility** and **Input Monitoring** *(allow **Local Network** if prompted)*.
+   *(If you use a menu bar manager like Hidden Bar or Ice, click `<` and `⌘`-drag the circuit-board icon to the visible side. Want to build from source instead? See [PROCEDURE.md](PROCEDURE.md).)*
 
-**Option B — Build from Source:**
-```bash
-chmod +x scripts/build_app.sh
-./scripts/build_app.sh
-cp -R build/MacKVM.app /Applications/MacKVM.app
-open /Applications/MacKVM.app
-```
-Look for the **circuit-board icon** in the top-right macOS Menu Bar *(no Dock icon appears)*.
-*(If you use a menu bar manager like Hidden Bar or Ice, click `<` and `⌘`-drag the circuit-board icon to the visible side.)*
+### Step 2: Flash the ESP32
+1. Download or clone this repository and plug your **ESP32-WROOM-32** into your Mac via USB.
+2. **Using Arduino IDE (Easiest):**
+   - Open `Firmware/Esp32Kvm/Esp32Kvm.ino` in Arduino IDE.
+   - Select **Board:** `ESP32 Dev Module` · **Partition Scheme:** `Minimal SPIFFS (1.9MB APP with OTA)` · **Upload Speed:** `115200`.
+   - Click **Upload**.
+   *(Or via CLI: `ESP32_PORT=/dev/cu.usbserial-XXXX ./scripts/build_firmware.sh`.)*
+3. **Choose Connection Mode:**
+   - **Wired USB-Serial (Fastest, No Wi-Fi needed):** Open **MacKVM → Settings... → Connection** and switch **Transport** to **USB-Serial**.
+   - **Wireless Wi-Fi UDP:** Still over USB, scroll to **Update ESP32 Wi-Fi (via USB)** in **Settings → Connection**, enter your 2.4 GHz Wi-Fi SSID & password, and click **Save Wi-Fi to ESP32** *(or configure `Firmware/Esp32Kvm/Secrets.h` from `Secrets.h.example` before flashing)*.
 
-### Step 4: Grant macOS Permissions
-1. Click the **MacKVM** circuit-board icon → **Settings...** → **Permissions**.
-2. Grant **Accessibility** and **Input Monitoring** to `/Applications/MacKVM.app` (both badges will turn green **Granted**).
-3. Allow **Local Network** access if prompted on first launch.
+### Step 3: Pair with Your Target PC / Device
+1. On your target computer or device, open **Bluetooth Settings → Add / Pair New Device**.
+2. Select **`HP 240 Bluetooth Mouse`** and pair.
+   *(If you previously paired the ESP32 under a different name, remove/forget the old Bluetooth entry on that device first.)*
 
-### Step 5: Start Controlling Your Target PC
-- Click **Switch to ProBook** (the target toggle button) in the Menu Bar popover, or press your toggle shortcut *(change it in **Settings → Input**; **`Ctrl + ~`** is great if macOS uses `Double-Tap Option` for another shortcut)*.
-- Open **Settings → Connection** to switch between **USB-Serial** (lowest latency) and **Wi-Fi UDP**, adjust modifier mappings (`Cmd ↔ Ctrl` for Windows/Linux or 1:1 for another Mac), or customize 3/4-finger gestures under **Settings → Gestures**.
+### Step 4: Start Controlling Your Target PC
+- Click **Switch to ProBook** in the Menu Bar popover, or press your toggle shortcut *(change it in **Settings → Input**; **`Ctrl + ~`** is great if macOS uses `Double-Tap Option` for another shortcut)*.
+- Open **Settings → Connection** to switch between **USB-Serial** (lowest latency) and **Wi-Fi UDP**, adjust modifier mappings (`Cmd ↔ Ctrl` or 1:1), or customize 3/4-finger gestures under **Settings → Gestures**.
 
 ---
 
