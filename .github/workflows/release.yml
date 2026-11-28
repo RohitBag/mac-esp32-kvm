@@ -24,10 +24,11 @@ jobs:
       - name: Run Unit Tests
         run: cd MacApp && swift test
 
-      - name: Build Universal MacKVM.app
+      - name: Build Universal MacKVM.app & DMG
         run: |
-          chmod +x scripts/build_app.sh
+          chmod +x scripts/build_app.sh scripts/build_dmg.sh
           UNIVERSAL=1 ./scripts/build_app.sh
+          ./scripts/build_dmg.sh
           ditto -c -k --sequesterRsrc --keepParent build/MacKVM.app build/MacKVM-macOS-Universal.zip
 
       - name: Publish GitHub Release
@@ -36,4 +37,6 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           name: MacKVM ${{ github.event.inputs.tag || github.ref_name }}
           generate_release_notes: true
-          files: build/MacKVM-macOS-Universal.zip
+          files: |
+            build/MacKVM-macOS-Universal.dmg
+            build/MacKVM-macOS-Universal.zip
