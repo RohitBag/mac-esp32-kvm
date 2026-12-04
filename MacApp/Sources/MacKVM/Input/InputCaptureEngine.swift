@@ -5,22 +5,23 @@ import os
 public final class InputCaptureEngine: @unchecked Sendable {
     public var onToggleTriggered: (() -> Void)?
 
-    private let logger = Logger(subsystem: "com.mackvm.controller", category: "InputCapture")
-    private let translator: HIDTranslator
-    private let toggleDetector = ToggleDetector()
-    private let lock = NSLock()
+    let logger = Logger(subsystem: "com.mackvm.controller", category: "InputCapture")
+    let translator: HIDTranslator
+    let toggleDetector = ToggleDetector()
+    let lock = NSLock()
 
-    private var eventTap: CFMachPort?
-    private var runLoopSource: CFRunLoopSource?
-    private var isRemoteActive = false
-    private var lockPoint = CGPoint(x: 500, y: 500)
-    private var suppressPointerUntil: TimeInterval = 0
+    var eventTap: CFMachPort?
+    var runLoopSource: CFRunLoopSource?
+    var tapRunLoop: CFRunLoop?
+    var tapThread: Thread?
+    var isRemoteActive = false
+    var lockPoint = CGPoint(x: 500, y: 500)
+    var suppressPointerUntil: TimeInterval = 0
+    var lastWarpTimestamp: TimeInterval = 0
 
     public func suppressPointer(until uptime: TimeInterval) {
         lock.lock()
-        if uptime > suppressPointerUntil {
-            suppressPointerUntil = uptime
-        }
+        if uptime > suppressPointerUntil { suppressPointerUntil = uptime }
         lock.unlock()
     }
 
@@ -46,20 +47,21 @@ public final class InputCaptureEngine: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// Installs a passive event tap so the toggle shortcut works from Local Mode as well.
+    /// Installs a passive event tap on a dedicated high-priority RunLoop thread.
     @discardableResult
     public func ensureEventTapInstalled() -> Bool {
         lock.lock()
-        defer { lock.unlock() }
-        if eventTap != nil { return true }
+        if eventTap != nil {
+            lock.unlock()
+            return true
+        }
+        lock.unlock()
 
         let eventTypes: [CGEventType] = [
-            .keyDown, .keyUp, .flagsChanged,
-            .mouseMoved,
+            .keyDown, .keyUp, .flagsChanged, .mouseMoved,
             .leftMouseDown, .leftMouseUp, .leftMouseDragged,
             .rightMouseDown, .rightMouseUp, .rightMouseDragged,
-            .otherMouseDown, .otherMouseUp, .otherMouseDragged,
-            .scrollWheel
+            .otherMouseDown, .otherMouseUp, .otherMouseDragged, .scrollWheel
         ]
         let gestureRawTypes: [UInt32] = [19, 20, 29, 30, 31, 37]
         let baseMask = eventTypes.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
@@ -67,24 +69,30 @@ public final class InputCaptureEngine: @unchecked Sendable {
 
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
         guard let tap = CGEvent.tapCreate(
-            tap: .cghidEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: InputCaptureEngine.tapCallback,
-            userInfo: userInfo
+            tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap,
+            eventsOfInterest: mask, callback: InputCaptureEngine.tapCallback, userInfo: userInfo
         ) else {
             logger.error("Failed to create CGEventTap; verify Accessibility & Input Monitoring permissions.")
             return false
         }
 
         let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        let runLoop = ensureTapRunLoop()
 
+        lock.lock()
+        if eventTap != nil {
+            lock.unlock()
+            CFMachPortInvalidate(tap)
+            return true
+        }
+        CFRunLoopAddSource(runLoop, source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        CFRunLoopWakeUp(runLoop)
         eventTap = tap
         runLoopSource = source
-        logger.notice("CGEventTap installed successfully.")
+        lock.unlock()
+
+        logger.notice("CGEventTap installed on dedicated userInteractive RunLoop.")
         return true
     }
 
@@ -95,6 +103,7 @@ public final class InputCaptureEngine: @unchecked Sendable {
         let alreadyActive = isRemoteActive
         isRemoteActive = true
         lockPoint = currentPos
+        lastWarpTimestamp = ProcessInfo.processInfo.systemUptime
         toggleDetector.reset()
         lock.unlock()
 
@@ -123,122 +132,63 @@ public final class InputCaptureEngine: @unchecked Sendable {
         lock.lock()
         let tap = eventTap
         let source = runLoopSource
+        let rl = tapRunLoop
         eventTap = nil
         runLoopSource = nil
+        tapRunLoop = nil
+        tapThread = nil
         lock.unlock()
 
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
         }
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        if let rl, let source {
+            CFRunLoopRemoveSource(rl, source, .commonModes)
         }
+        if let rl {
+            CFRunLoopStop(rl)
+        }
+    }
+
+    private func ensureTapRunLoop() -> CFRunLoop {
+        lock.lock()
+        if let rl = tapRunLoop {
+            lock.unlock()
+            return rl
+        }
+        lock.unlock()
+
+        let ready = DispatchSemaphore(value: 0)
+        var createdLoop: CFRunLoop?
+        let thread = Thread {
+            let rl = CFRunLoopGetCurrent()
+            var ctx = CFRunLoopSourceContext()
+            if let keepAlive = CFRunLoopSourceCreate(kCFAllocatorDefault, 0, &ctx) {
+                CFRunLoopAddSource(rl, keepAlive, .commonModes)
+            }
+            createdLoop = rl
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "com.mackvm.eventtap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+
+        lock.lock()
+        if tapRunLoop == nil {
+            tapRunLoop = createdLoop
+            tapThread = thread
+        }
+        let rl = tapRunLoop!
+        lock.unlock()
+        return rl
     }
 
     private static let tapCallback: CGEventTapCallBack = { _, type, event, userInfo in
         guard let userInfo else { return Unmanaged.passUnretained(event) }
         let engine = Unmanaged<InputCaptureEngine>.fromOpaque(userInfo).takeUnretainedValue()
         return engine.handleTapEvent(type: type, event: event)
-    }
-
-    private func handleTapEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            lock.lock()
-            let tap = eventTap
-            lock.unlock()
-            if let tap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            return Unmanaged.passUnretained(event)
-        }
-
-        // Always evaluate toggle/escape trigger BEFORE swallowing any event.
-        if evaluateToggleIfNeeded(type: type, event: event) {
-            logger.notice("Toggle shortcut triggered.")
-            onToggleTriggered?()
-            return type == .flagsChanged ? Unmanaged.passUnretained(event) : nil
-        }
-
-        lock.lock()
-        let active = isRemoteActive
-        lock.unlock()
-
-        guard active else {
-            return Unmanaged.passUnretained(event)
-        }
-
-        forwardEventToTranslator(type: type, event: event)
-        return nil
-    }
-
-    private func evaluateToggleIfNeeded(type: CGEventType, event: CGEvent) -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
-        let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-
-        let kind: ToggleEventKind
-        switch type {
-        case .keyDown:
-            kind = .keyDown(keyCode: keyCode, flags: event.flags)
-        case .flagsChanged:
-            kind = .flagsChanged(keyCode: keyCode, flags: event.flags)
-        default:
-            return false
-        }
-
-        lock.lock()
-        let triggered = toggleDetector.process(kind, timestamp: now)
-        lock.unlock()
-        return triggered
-    }
-
-    private func forwardEventToTranslator(type: CGEventType, event: CGEvent) {
-        switch type {
-        case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
-            lock.lock()
-            let suppressed = ProcessInfo.processInfo.systemUptime < suppressPointerUntil
-            let anchor = lockPoint
-            lock.unlock()
-            if suppressed {
-                CGWarpMouseCursorPosition(anchor)
-                return
-            }
-            let dx = event.getDoubleValueField(.mouseEventDeltaX)
-            let dy = event.getDoubleValueField(.mouseEventDeltaY)
-            if dx != 0 || dy != 0 {
-                translator.handleMouseMove(dx: dx, dy: dy)
-                let loc = event.location
-                if abs(loc.x - anchor.x) > 1.0 || abs(loc.y - anchor.y) > 1.0 {
-                    CGAssociateMouseAndMouseCursorPosition(0)
-                    CGWarpMouseCursorPosition(anchor)
-                }
-            }
-        case .leftMouseDown:
-            translator.handleMouseButton(.left, isDown: true)
-        case .leftMouseUp:
-            translator.handleMouseButton(.left, isDown: false)
-        case .rightMouseDown:
-            translator.handleMouseButton(.right, isDown: true)
-        case .rightMouseUp:
-            translator.handleMouseButton(.right, isDown: false)
-        case .otherMouseDown, .otherMouseUp:
-            let btnNum = event.getIntegerValueField(.mouseEventButtonNumber)
-            let button: MouseButtons = btnNum == 2 ? .middle : (btnNum == 3 ? .back : .forward)
-            translator.handleMouseButton(button, isDown: type == .otherMouseDown)
-        case .scrollWheel:
-            lock.lock()
-            let suppressed = ProcessInfo.processInfo.systemUptime < suppressPointerUntil
-            lock.unlock()
-            if suppressed { return }
-            let scrollY = event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
-            translator.handleScroll(deltaY: scrollY)
-        case .keyDown, .keyUp:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            translator.handleKeyEvent(keyCode: keyCode, isDown: type == .keyDown, flags: event.flags)
-        case .flagsChanged:
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
-            translator.handleFlagsChanged(keyCode: keyCode, flags: event.flags)
-        default:
-            break
-        }
     }
 }

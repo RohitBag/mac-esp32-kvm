@@ -9,6 +9,7 @@
 class ProtocolHandler {
 public:
     using PongSender = void (*)(const uint8_t* pongPacket, size_t len, void* ctx);
+    using ModeSwitchHandler = void (*)(bool wantSerial, void* ctx);
 
     void handlePacket(
         const uint8_t* buf,
@@ -17,7 +18,9 @@ public:
         KeepAwakeManager& keepAwake,
         WifiConfigStore& configStore,
         PongSender sendPong,
-        void* pongCtx
+        void* pongCtx,
+        ModeSwitchHandler onModeSwitch = nullptr,
+        void* modeSwitchCtx = nullptr
     );
 
     void checkFailsafe(BleHidStealth& hid, MouseSmoother& smoother);

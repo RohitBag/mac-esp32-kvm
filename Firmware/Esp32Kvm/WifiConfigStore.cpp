@@ -42,6 +42,19 @@ void WifiConfigStore::setSerialMode(bool enabled) {
 bool WifiConfigStore::pollSerialProvisioning(String& outSsid, String& outPassword, bool& outModeChanged) {
     outModeChanged = false;
     while (Serial.available() > 0) {
+        if (rxBuffer_.length() == 0 && Serial.peek() == 0x07) {
+            uint32_t waitStart = millis();
+            while (Serial.available() < 5 && (millis() - waitStart) < 10) {
+                delay(1);
+            }
+            if (Serial.available() >= 5) {
+                uint8_t pkt[5] = {0};
+                Serial.readBytes(pkt, 5);
+                setSerialMode(pkt[1] == 1);
+                outModeChanged = true;
+                return false;
+            }
+        }
         char c = static_cast<char>(Serial.read());
         if (c == '\r') {
             continue;

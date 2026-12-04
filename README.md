@@ -10,7 +10,7 @@ MacKVM pairs a lightweight native macOS Menu Bar app with an inexpensive **ESP32
 
 - **Locked-Down Corporate Laptops & Multi-OS Desks:** Enterprise laptops (Windows or Linux) often block tools like Synergy, Barrier, Mouse Without Borders, and unauthorized USB dongles. MacKVM installs **nothing** on your target machine—the OS simply sees a standard Bluetooth mouse and keyboard.
 - **Keep Using Your MacBook Setup:** Keep typing on your Mac keyboard (with configurable `Cmd ↔ Ctrl` remapping for Windows/Linux or 1:1 mapping for macOS), scrolling smoothly, and using **3- & 4-finger trackpad swipe gestures** mapped to any keyboard shortcut.
-- **Zero-Latency Desk Mode *or* Wireless Mode:** Run over **USB-Serial** when at your desk to eliminate 2.4 GHz Wi-Fi/BLE radio contention, or switch to **Wi-Fi UDP** with one click.
+- **Zero-Latency Desk Mode *or* Wireless Mode:** Plug in via USB-C and **Auto (Prefer USB-C)** automatically disables Wi-Fi on both Mac and ESP32 (`WIFI_OFF`) to eliminate 2.4 GHz radio contention, or unplug for automatic **Wi-Fi UDP** fallback.
 - **Autonomous Keep-Awake:** Keeps your target PC awake with randomized, zero-drift micro-nudges stored directly on the ESP32—so it keeps working even when your MacBook is asleep or its lid is closed (when powered from a USB wall adapter).
 
 ---
@@ -18,15 +18,16 @@ MacKVM pairs a lightweight native macOS Menu Bar app with an inexpensive **ESP32
 ## How It Works
 
 ```text
-┌───────────────────────────┐   USB-Serial (230400)    ┌───────────────────────────┐     BLE HID Combo     ┌───────────────────────────┐
+┌───────────────────────────┐   USB-Serial (460800)    ┌───────────────────────────┐     BLE HID Combo     ┌───────────────────────────┐
 │        MacBook            │ ────────── OR ─────────► │      ESP32-WROOM-32       │ ──────────────────────► │  Any Bluetooth PC/Device  │
-│  Native Swift Menu App    │   Wi-Fi UDP (Port 4210)  │  NimBLE HID + Smoother    │  "HP 240 Bluetooth Mouse"│  Windows / Linux / macOS  │
-│  (CGEventTap + Gestures)  │ ◄──────────────────────  │  + Autonomous Keep-Awake  │  Keyboard + Mouse       │  (Zero Software Needed)   │
-└───────────────────────────┘   Live Ping & BLE Rate   └───────────────────────────┘                         └───────────────────────────┘
+│  Native Swift Menu App    │   Wi-Fi UDP (Port 4210)  │  NimBLE HID Direct-Flush  │  "HP 240 Bluetooth Mouse"│  Windows / Linux / macOS  │
+│  (Dedicated EventTap +    │ ◄──────────────────────  │  + Autonomous Keep-Awake  │  Keyboard + Mouse       │  (Zero Software Needed)   │
+│   2.5 ms Coalescer)       │   Live Ping & BLE Rate   └───────────────────────────┘                         └───────────────────────────┘
+└───────────────────────────┘
 ```
 
-- **USB-Serial Mode (Lowest Latency):** Disables Wi-Fi on the ESP32 (`WIFI_OFF`) so 100% of the 2.4 GHz radio is dedicated to Bluetooth LE HID.
-- **Wi-Fi UDP Mode (Wireless + Lid-Closed Keep-Awake):** Sends compact 5-byte binary UDP packets over your local Wi-Fi network (`esp32-kvm.local:4210`), with Bluetooth coexistence priority and ESP32-side sub-frame motion smoothing.
+- **USB-C Direct Mode (Lowest Latency, Default when Plugged In):** Automatically detected via `IOKit`; shuts down Wi-Fi on the ESP32 (`WIFI_OFF` + `esp_wifi_deinit()`) so 100% of the 2.4 GHz radio is dedicated to `7.5 ms` (`133 Hz`) BLE HID.
+- **Wi-Fi UDP Mode (Wireless + Lid-Closed Keep-Awake):** Sends compact 5-byte binary UDP packets over your local Wi-Fi network (`esp32-kvm.local:4210`), with Bluetooth coexistence priority and direct-flush single-interval mouse coalescing.
 
 ---
 
@@ -87,9 +88,11 @@ MacKVM pairs a lightweight native macOS Menu Bar app with an inexpensive **ESP32
 
 ## Everyday Tips & Utilities
 
-### Switching Between USB-Serial and Wi-Fi Mode
-- Open **MacKVM → Settings... → Connection** and toggle the **Transport** picker between **USB-Serial** and **Wi-Fi UDP**. MacKVM automatically sends opcode `0x07` to switch the ESP32 and reconnects.
-- The Menu Bar popover displays live round-trip ping (`ms`), negotiated BLE connection rate (e.g., `BLE: 11.3ms • 89Hz`), and Mac input capture rate (`Hz`).
+### Switching Between USB-C Direct and Wi-Fi Mode
+- **Automatic (Default):** With **Transport** set to **Auto (USB-C)** in **MacKVM → Settings... → Connection**, plugging the ESP32 into your Mac via USB-C automatically stops UDP, switches the ESP32 to `WIFI_OFF` serial mode (`460800` baud), and displays **`USB-C Direct • Wi-Fi OFF`** in the Menu Bar popover. Unplugging automatically falls back to **Wi-Fi UDP**.
+- **Manual Override:** Switch the **Transport** picker to **Wi-Fi UDP** or **USB-Serial** anytime; MacKVM sends opcode `0x07` to switch the ESP32 and reconnects.
+- The Menu Bar popover displays live round-trip ping (`ms` / `<1 ms`), negotiated BLE connection rate (e.g., `BLE: 7.5ms • 133Hz`), and Mac input capture rate (`Hz`).
+- **Windows Pointer Precision Tip:** Disable **Enhance pointer precision** in Windows Mouse Settings on the target PC to avoid double acceleration (macOS + Windows) and get crisp 1:1 tracking.
 
 ### Updating Wi-Fi Credentials Later (No Reflash Required)
 - **In the Mac App:** Plug the ESP32 into your Mac via USB → **Settings... → Connection → Update ESP32 Wi-Fi (via USB)** → enter new SSID & password → **Save Wi-Fi to ESP32**.
@@ -112,7 +115,7 @@ cd MacApp && swift test
 
 ## 5-Byte Binary Protocol (Contributors)
 
-All packets over UDP (`:4210`) and USB-Serial (`230400` baud) are fixed **5-byte** binary frames:
+All packets over UDP (`:4210`) and USB-Serial (`460800` baud) are fixed **5-byte** binary frames:
 
 | Packet Type | Byte 0 (Opcode) | Byte 1 | Byte 2 | Byte 3 | Byte 4 |
 | :--- | :--- | :--- | :--- | :--- | :--- |

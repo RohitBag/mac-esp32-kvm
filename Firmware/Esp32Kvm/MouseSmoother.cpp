@@ -1,6 +1,31 @@
 #include "MouseSmoother.h"
 #include <esp_timer.h>
 
+uint32_t MouseSmoother::intervalUs(uint16_t connIntervalUnits) {
+    return (connIntervalUnits > 0)
+        ? constrain(static_cast<uint32_t>(connIntervalUnits) * 1250U, 7500U, 15000U)
+        : 7500U;
+}
+
+bool MouseSmoother::hasPending() const {
+    return remX_ != 0 || remY_ != 0 || remScroll_ != 0 || buttons_ != lastSentButtons_;
+}
+
+uint32_t MouseSmoother::remainingWaitUs(uint16_t connIntervalUnits) const {
+    if (!hasPending()) {
+        return 0;
+    }
+    const uint32_t periodUs = intervalUs(connIntervalUnits);
+    if (lastEmitUs_ == 0) {
+        return 0;
+    }
+    const int64_t elapsedUs = esp_timer_get_time() - lastEmitUs_;
+    if (elapsedUs >= static_cast<int64_t>(periodUs)) {
+        return 0;
+    }
+    return static_cast<uint32_t>(static_cast<int64_t>(periodUs) - elapsedUs);
+}
+
 void MouseSmoother::push(
     uint8_t buttons,
     int8_t dx,
@@ -13,37 +38,35 @@ void MouseSmoother::push(
     remY_ += dy;
     remScroll_ += scroll;
 
-    // Clicks are never delayed by pacing: flush button transitions immediately.
-    if (buttons_ != lastSentButtons_) {
-        uint16_t itvl = hid.connIntervalUnits();
-        uint32_t periodUs = (itvl > 0) ? constrain(static_cast<uint32_t>(itvl) * 1250U, 7500U, 15000U) : 7500U;
-        int8_t outX = takeSmoothStep(remX_, periodUs);
-        int8_t outY = takeSmoothStep(remY_, periodUs);
-        int8_t outScroll = takeSmoothStep(remScroll_, periodUs);
-        lastSentButtons_ = buttons_;
-        lastEmitUs_ = esp_timer_get_time();
-        hid.sendMouse(buttons_, outX, outY, outScroll);
+    const int64_t nowUs = esp_timer_get_time();
+    const uint32_t periodUs = intervalUs(hid.connIntervalUnits());
+    const bool buttonChanged = (buttons_ != lastSentButtons_);
+    const bool idleReady = (lastEmitUs_ == 0) || ((nowUs - lastEmitUs_) >= static_cast<int64_t>(periodUs));
+
+    // Emit immediately on click transitions or when at least one BLE interval has elapsed.
+    if (buttonChanged || idleReady) {
+        flushNow(hid, nowUs);
     }
 }
 
 void MouseSmoother::update(BleHidStealth& hid) {
-    if (remX_ == 0 && remY_ == 0 && remScroll_ == 0) {
+    if (!hasPending()) {
         return;
     }
 
     const int64_t nowUs = esp_timer_get_time();
-    const uint16_t itvl = hid.connIntervalUnits();
-    const uint32_t periodUs = (itvl > 0)
-        ? constrain(static_cast<uint32_t>(itvl) * 1250U, 7500U, 15000U)
-        : 7500U;
-
+    const uint32_t periodUs = intervalUs(hid.connIntervalUnits());
     if (lastEmitUs_ != 0 && (nowUs - lastEmitUs_) < static_cast<int64_t>(periodUs)) {
         return;
     }
 
-    int8_t outX = takeSmoothStep(remX_, periodUs);
-    int8_t outY = takeSmoothStep(remY_, periodUs);
-    int8_t outScroll = takeSmoothStep(remScroll_, periodUs);
+    flushNow(hid, nowUs);
+}
+
+void MouseSmoother::flushNow(BleHidStealth& hid, int64_t nowUs) {
+    int8_t outX = clampDelta(remX_);
+    int8_t outY = clampDelta(remY_);
+    int8_t outScroll = clampDelta(remScroll_);
 
     if (outX != 0 || outY != 0 || outScroll != 0 || buttons_ != lastSentButtons_) {
         lastSentButtons_ = buttons_;
@@ -60,25 +83,11 @@ void MouseSmoother::reset() {
     lastSentButtons_ = 0;
 }
 
-int8_t MouseSmoother::takeSmoothStep(int32_t& remainder, uint32_t periodUs) {
+int8_t MouseSmoother::clampDelta(int32_t& remainder) {
     if (remainder == 0) {
         return 0;
     }
-
-    int32_t absRem = (remainder >= 0) ? remainder : -remainder;
-    int32_t directLimit = (periodUs <= 8000U) ? 2 : 3;
-    int32_t step;
-
-    if (absRem <= directLimit) {
-        step = remainder;
-    } else {
-        // Emit ~55% per frame so 60Hz bursts split smoothly across 7.5-15ms BLE intervals.
-        step = (remainder > 0) ? ((remainder * 11 + 9) / 20) : ((remainder * 11 - 9) / 20);
-        if (step == 0) {
-            step = (remainder > 0) ? 1 : -1;
-        }
-    }
-
+    int32_t step = remainder;
     if (step > 127) step = 127;
     if (step < -127) step = -127;
     remainder -= step;

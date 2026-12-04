@@ -13,15 +13,19 @@ public struct ConnectionSettingsTab: View {
             Section("Transport Mode") {
                 Picker("Transport", selection: $appState.transportMode) {
                     ForEach(TransportMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
+                        Text(mode.shortLabel).tag(mode)
                     }
                 }
                 .pickerStyle(.segmented)
 
                 HStack {
-                    Button("Re-Sync ESP32 Mode") {
-                        appState.syncESP32ModeAndReconnect(toSerial: appState.transportMode == .usbSerial)
-                    }
+                    Text(
+                        appState.activeTransportIsSerial
+                            ? "Active: USB-C Direct • Wi-Fi OFF (460800 baud)"
+                            : "Active: Wi-Fi UDP (Port \(appState.port))"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(appState.activeTransportIsSerial ? .green : .secondary)
                     Spacer()
                     if let rate = appState.bleRateLabel, appState.bleConnected {
                         Text("BLE: \(rate)")
@@ -29,13 +33,32 @@ public struct ConnectionSettingsTab: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                HStack {
+                    Button("Re-Sync ESP32 Mode") {
+                        appState.syncESP32ModeAndReconnect(toSerial: appState.effectiveUseSerial)
+                    }
+                    Spacer()
+                    if appState.transportMode == .auto {
+                        Text(
+                            appState.availableSerialPorts.isEmpty
+                                ? "No USB-C ESP32 detected — using Wi-Fi fallback"
+                                : "USB-C detected — Wi-Fi disabled"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                }
             }
 
-            if appState.transportMode == .wifiUDP {
-                wifiSection
-                WifiProvisionSection(serialPorts: $serialPorts)
-            } else {
+            if appState.transportMode != .wifiUDP {
                 serialSection
+            }
+            if appState.transportMode != .usbSerial {
+                wifiSection
+                if appState.transportMode == .wifiUDP {
+                    WifiProvisionSection(serialPorts: $serialPorts)
+                }
             }
 
             Section("Autonomous Keep-Awake") {
@@ -58,6 +81,9 @@ public struct ConnectionSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding(.vertical, 4)
+        .onChange(of: appState.availableSerialPorts) { newPorts in
+            serialPorts = newPorts
+        }
     }
 
     private var wifiSection: some View {
@@ -110,7 +136,9 @@ public struct ConnectionSettingsTab: View {
                     }
                 }
                 Button("Refresh") {
-                    serialPorts = USBSerialTransport.availableSerialPorts()
+                    let ports = USBSerialTransport.availableSerialPorts()
+                    serialPorts = ports
+                    appState.handleSerialPortsChanged(ports)
                 }
             }
             Text("Note: Keep-Awake while MacBook lid is closed requires external USB wall power.")

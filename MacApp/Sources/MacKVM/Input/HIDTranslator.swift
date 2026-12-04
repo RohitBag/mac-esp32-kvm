@@ -23,6 +23,8 @@ public final class HIDTranslator: @unchecked Sendable {
     private var moveCountInWindow = 0
     private var rateWindowStart = ProcessInfo.processInfo.systemUptime
 
+    public static let coalesceIntervalUs: Int = 2500
+
     private let coalesceQueue = DispatchQueue(label: "com.mackvm.coalesce", qos: .userInteractive)
     private var coalesceTimer: DispatchSourceTimer?
 
@@ -65,15 +67,7 @@ public final class HIDTranslator: @unchecked Sendable {
         }
 
         if phaseLockEnabled && !pacerActive {
-            let outDX = extractClamped(&pendingDX)
-            let outDY = extractClamped(&pendingDY)
-            let outScroll = extractClamped(&pendingScroll)
-            if outDX != 0 || outDY != 0 || outScroll != 0 {
-                immediatePacket = KVMPacket.mouse(buttons: currentButtons, dx: outDX, dy: outDY, scroll: outScroll)
-                pacerActive = true
-                idleTicks = 0
-                shouldArmPacer = true
-            }
+            (immediatePacket, shouldArmPacer) = dequeueImmediateLocked()
         }
         lock.unlock()
 
@@ -89,16 +83,18 @@ public final class HIDTranslator: @unchecked Sendable {
     }
 
     public func handleScroll(deltaY: Double) {
+        var immediatePacket: Data?
         var shouldArmPacer = false
         lock.lock()
         let sign = invertScroll ? -1.0 : 1.0
         pendingScroll += deltaY * scrollSensitivity * sign
         if phaseLockEnabled && !pacerActive {
-            pacerActive = true
-            idleTicks = 0
-            shouldArmPacer = true
+            (immediatePacket, shouldArmPacer) = dequeueImmediateLocked()
         }
         lock.unlock()
+        if let immediatePacket {
+            sendPacket(immediatePacket)
+        }
         if shouldArmPacer {
             schedulePhaseLockedPacer()
         }
@@ -211,15 +207,25 @@ public final class HIDTranslator: @unchecked Sendable {
         return clamped
     }
 
+    private func dequeueImmediateLocked() -> (Data?, Bool) {
+        let outDX = extractClamped(&pendingDX)
+        let outDY = extractClamped(&pendingDY)
+        let outScroll = extractClamped(&pendingScroll)
+        guard outDX != 0 || outDY != 0 || outScroll != 0 else { return (nil, false) }
+        pacerActive = true
+        idleTicks = 0
+        return (KVMPacket.mouse(buttons: currentButtons, dx: outDX, dy: outDY, scroll: outScroll), true)
+    }
+
     private func schedulePhaseLockedPacer() {
         coalesceQueue.async { [weak self] in
             guard let self else { return }
             self.coalesceTimer?.cancel()
             let timer = DispatchSource.makeTimerSource(queue: self.coalesceQueue)
             timer.schedule(
-                deadline: .now() + .microseconds(7500),
-                repeating: .microseconds(7500),
-                leeway: .microseconds(250)
+                deadline: .now() + .microseconds(Self.coalesceIntervalUs),
+                repeating: .microseconds(Self.coalesceIntervalUs),
+                leeway: .microseconds(150)
             )
             timer.setEventHandler { [weak self] in
                 self?.flushCoalescedMouseDelta()

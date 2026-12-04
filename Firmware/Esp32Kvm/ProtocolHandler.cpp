@@ -18,7 +18,9 @@ void ProtocolHandler::handlePacket(
     KeepAwakeManager& keepAwake,
     WifiConfigStore& configStore,
     PongSender sendPong,
-    void* pongCtx
+    void* pongCtx,
+    ModeSwitchHandler onModeSwitch,
+    void* modeSwitchCtx
 ) {
     lastPacketMs_ = millis();
 
@@ -70,10 +72,16 @@ void ProtocolHandler::handlePacket(
             bool wantSerial = (buf[1] == 1);
             if (configStore.isSerialMode() != wantSerial) {
                 configStore.setSerialMode(wantSerial);
-                smoother.reset();
-                hid.releaseAll();
-                delay(40);
-                ESP.restart();
+                if (wantSerial && onModeSwitch) {
+                    onModeSwitch(true, modeSwitchCtx);
+                } else {
+                    smoother.reset();
+                    hid.releaseAll();
+                    delay(40);
+                    ESP.restart();
+                }
+            } else if (wantSerial && onModeSwitch) {
+                onModeSwitch(true, modeSwitchCtx);
             }
             break;
         }

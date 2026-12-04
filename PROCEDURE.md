@@ -72,7 +72,7 @@ Note: For testing `CGEventTap` and permissions in full Menu Bar app mode, prefer
    cp Firmware/Esp32Kvm/Secrets.h.example Firmware/Esp32Kvm/Secrets.h
    ```
 2. Edit `Firmware/Esp32Kvm/Secrets.h` with your local 2.4 GHz Wi-Fi `WIFI_SSID` and `WIFI_PASSWORD`.
-   *(Optional: To boot directly in wired USB-Serial mode at `230400` baud instead of Wi-Fi, set `#define USE_SERIAL_TRANSPORT 1` in `Secrets.h` or `Config.h`, or switch live from the Mac app.)*
+   *(Optional: To boot directly in wired USB-Serial mode at `460800` baud instead of Wi-Fi, set `#define USE_SERIAL_TRANSPORT 1` in `Secrets.h` or `Config.h`, or simply plug in via USB-C with **Auto (USB-C)** mode selected.)*
 
 ### Compile & Flash via CLI
 1. Plug the ESP32-WROOM-32 into your Mac via USB and find its serial port:
@@ -94,10 +94,11 @@ The ESP32 stores Wi-Fi credentials in non-volatile flash (NVS). If you change yo
   ./scripts/set_esp32_wifi.sh "NEW_SSID" "NEW_PASSWORD"
   ```
 
-### Switching Between Wi-Fi UDP and USB-Serial Modes (Zero Radio Contention)
-- In **MacKVM → Settings... → Connection**, switch the **Transport** picker to **USB-Serial (230400 baud)**. MacKVM automatically switches the ESP32 into BLE-only USB-Serial mode (`WIFI_OFF`) and reconnects. (If you plugged the ESP32 in afterward, click **Re-Sync ESP32 Mode**.)
-- Switch the **Transport** picker back to **Wi-Fi UDP (Port 4210)** anytime to reboot the ESP32 back into Wi-Fi mode.
+### Switching Between Wi-Fi UDP and USB-C Direct Modes (Zero Radio Contention)
+- **Auto (Prefer USB-C) — Default:** In **MacKVM → Settings... → Connection**, leave **Transport** on **Auto (USB-C)**. Whenever the ESP32 is plugged into your Mac via USB-C, MacKVM automatically stops UDP, switches the ESP32 to `460800` baud USB-Serial with `WIFI_OFF` (`esp_wifi_deinit()`), and shows `USB-C Direct • Wi-Fi OFF`. Unplugging automatically falls back to **Wi-Fi UDP**.
+- **Manual Selection:** Switch the **Transport** picker to **USB-Serial** or **Wi-Fi UDP** anytime (or click **Re-Sync ESP32 Mode**). Switching to Wi-Fi UDP cleanly restarts the ESP32 into Wi-Fi STA + mDNS mode for wall-powered use.
 - The Menu Bar popover displays the live negotiated BLE interval and rate (e.g., `BLE: 7.5ms • 133Hz`) plus your Mac capture rate (`Capture rate: XX Hz`) while Remote Mode is active.
+- **Target PC Tip:** On Windows, disable **Enhance pointer precision** under *Mouse Settings → Additional mouse settings → Pointer Options* to prevent double acceleration.
 
 ### Pairing with the HP ProBook
 1. Power the ESP32 from a **USB wall adapter** (recommended so Keep-Awake stays powered when the MacBook lid is closed; never plug a data USB cable into the ProBook).

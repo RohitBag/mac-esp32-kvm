@@ -57,4 +57,38 @@ final class HIDTranslatorTests: XCTestCase {
         let second = [UInt8](recorder.packets[1])
         XCTAssertEqual(Int8(bitPattern: second[2]), 23)
     }
+
+    func testImmediateFirstScrollDispatchAndTightCoalescing() {
+        XCTAssertTrue((2000...3000).contains(HIDTranslator.coalesceIntervalUs))
+
+        let translator = HIDTranslator(startTimer: true)
+        let recorder = PacketRecorder()
+        translator.packetSender = { recorder.record($0) }
+        translator.updateConfig(
+            sensitivity: 1.0,
+            scrollSensitivity: 1.0,
+            invertScroll: false,
+            modifierMapping: ModifierMappingConfig()
+        )
+
+        // First scroll tick must dispatch immediately without waiting for the pacer timer.
+        translator.handleScroll(deltaY: 3.0)
+        XCTAssertEqual(recorder.packets.count, 1)
+        XCTAssertEqual(Int8(bitPattern: [UInt8](recorder.packets[0])[4]), 3)
+
+        // Subsequent event while pacer is active coalesces and flushes within ~2.5 ms.
+        translator.handleMouseMove(dx: 7.0, dy: -4.0)
+        XCTAssertEqual(recorder.packets.count, 1)
+
+        let exp = expectation(description: "Coalesced delta flushes within tight interval")
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(12)) {
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 1.0)
+
+        XCTAssertEqual(recorder.packets.count, 2)
+        let second = [UInt8](recorder.packets[1])
+        XCTAssertEqual(Int8(bitPattern: second[2]), 7)
+        XCTAssertEqual(Int8(bitPattern: second[3]), -4)
+    }
 }

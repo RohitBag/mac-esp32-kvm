@@ -9,8 +9,13 @@ public:
     void update(BleHidStealth& hid);
     void reset();
 
+    bool hasPending() const;
+    uint32_t remainingWaitUs(uint16_t connIntervalUnits) const;
+
 private:
-    static int8_t takeSmoothStep(int32_t& remainder, uint32_t periodUs);
+    static uint32_t intervalUs(uint16_t connIntervalUnits);
+    static int8_t clampDelta(int32_t& remainder);
+    void flushNow(BleHidStealth& hid, int64_t nowUs);
 
     int32_t remX_ = 0;
     int32_t remY_ = 0;

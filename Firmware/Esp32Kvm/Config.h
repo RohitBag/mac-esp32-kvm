@@ -14,7 +14,7 @@
 #define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
 #endif
 
-// Set to 1 for wired USB-Serial mode (921600 baud, Wi-Fi disabled for zero radio contention).
+// Set to 1 for wired USB-Serial mode (460800 baud, Wi-Fi disabled for zero radio contention).
 #ifndef USE_SERIAL_TRANSPORT
 #define USE_SERIAL_TRANSPORT 0
 #endif
@@ -39,5 +39,5 @@ constexpr uint8_t KEEP_AWAKE_MIN_IDLE_SEC = 45;
 constexpr uint8_t KEEP_AWAKE_DEFAULT_MAX_SEC = 110;
 constexpr uint32_t KEEP_AWAKE_RETURN_DELAY_MS = 80;
 
-// Optional USB-Serial Transport Baud Rate (230400 = 0.21ms per 5B packet, CH340-safe)
-constexpr uint32_t KVM_SERIAL_BAUD = 230400;
+// USB-Serial Transport Baud Rate (460800 = 0.11ms per 5B packet, 0.16% error on CH340 12MHz)
+constexpr uint32_t KVM_SERIAL_BAUD = 460800;

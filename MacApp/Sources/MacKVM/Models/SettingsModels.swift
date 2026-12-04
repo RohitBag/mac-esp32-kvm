@@ -61,6 +61,7 @@ public enum KeepAwakePreset: String, CaseIterable, Identifiable, Codable, Sendab
 }
 
 public enum TransportMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case auto
     case wifiUDP
     case usbSerial
 
@@ -68,8 +69,17 @@ public enum TransportMode: String, CaseIterable, Identifiable, Codable, Sendable
 
     public var displayName: String {
         switch self {
+        case .auto: return "Auto (Prefer USB-C)"
         case .wifiUDP: return "Wi-Fi UDP (Port 4210)"
-        case .usbSerial: return "USB-Serial (230400 baud)"
+        case .usbSerial: return "USB-Serial (460800 baud)"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .auto: return "Auto (USB-C)"
+        case .wifiUDP: return "Wi-Fi UDP"
+        case .usbSerial: return "USB-Serial"
         }
     }
 }

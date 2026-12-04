@@ -43,7 +43,7 @@ public struct MenuBarPopoverView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .lineLimit(1)
                 Spacer()
-                Text(appState.latencyMs.map { "\($0) ms" } ?? "Offline")
+                Text(latencyText)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
@@ -67,6 +67,11 @@ public struct MenuBarPopoverView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var latencyText: String {
+        guard let ms = appState.latencyMs else { return "Offline" }
+        return ms == 0 ? "<1 ms" : "\(ms) ms"
     }
 
     private var bleStatusText: String {

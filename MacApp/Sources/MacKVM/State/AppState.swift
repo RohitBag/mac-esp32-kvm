@@ -13,6 +13,8 @@ public final class AppState: ObservableObject {
     @Published public var latencyMs: Int?
     @Published public var inputRateHz = 0
     @Published public var discoveredDevices: [DiscoveredDevice] = []
+    @Published public var availableSerialPorts: [String] = []
+    @Published public var activeTransportIsSerial = false
     @Published public var activeEndpointLabel = "esp32-kvm.local:4210"
     @Published public var lastErrorMessage: String?
 
@@ -28,7 +30,7 @@ public final class AppState: ObservableObject {
         didSet {
             save("transportMode", transportMode.rawValue)
             if isInitialized && oldValue != transportMode {
-                syncESP32ModeAndReconnect(toSerial: transportMode == .usbSerial)
+                handleTransportModeChange(from: oldValue, to: transportMode)
             }
         }
     }
@@ -48,7 +50,7 @@ public final class AppState: ObservableObject {
         set { modifierMapping.setSwapCmdCtrl(newValue) }
     }
 
-    let defaults = UserDefaults.standard
+    let defaults: UserDefaults
     var isInitialized = false
     private var permissionMonitorTask: Task<Void, Never>?
 
@@ -58,17 +60,21 @@ public final class AppState: ObservableObject {
     public let networkTransport = NetworkTransport()
     public let discoveryService = DiscoveryService()
     public let serialTransport = USBSerialTransport()
+    public let serialMonitor = USBSerialMonitor()
     public let hudController = ActiveHUDController()
     public let multitouchMonitor = MultitouchMonitor()
 
-    public init() {
+    public init(defaults: UserDefaults = .standard, initialPorts: [String]? = nil) {
+        self.defaults = defaults
+        let detectedPorts = initialPorts ?? USBSerialTransport.availableSerialPorts()
+        self.availableSerialPorts = detectedPorts
         self.manualHost = defaults.string(forKey: "manualHost") ?? "esp32-kvm.local"
         let savedPort = defaults.integer(forKey: "port")
         self.port = savedPort > 0 ? savedPort : Int(KVMPacket.defaultPort)
         self.useManualHost = defaults.bool(forKey: "useManualHost")
-        self.transportMode = TransportMode(rawValue: defaults.string(forKey: "transportMode") ?? "") ?? .wifiUDP
+        self.transportMode = TransportMode(rawValue: defaults.string(forKey: "transportMode") ?? "") ?? .auto
         self.serialPortPath = defaults.string(forKey: "serialPortPath")
-            ?? USBSerialTransport.availableSerialPorts().first
+            ?? detectedPorts.first
             ?? "/dev/cu.usbserial-110"
         self.keepAwakeEnabled = defaults.object(forKey: "keepAwakeEnabled") as? Bool ?? true
         self.keepAwakePreset = KeepAwakePreset(rawValue: defaults.string(forKey: "keepAwakePreset") ?? "") ?? .stealth45to110
@@ -92,6 +98,7 @@ public final class AppState: ObservableObject {
         syncCaptureConfig()
         syncGestureConfig()
         discoveryService.start()
+        serialMonitor.start()
         reconfigureTransport()
         startPermissionMonitorIfNeeded()
     }
@@ -178,10 +185,15 @@ public final class AppState: ObservableObject {
         }
         networkTransport.onStatusUpdate = statusHandler
         serialTransport.onStatusUpdate = statusHandler
+        serialMonitor.onPortsChanged = { [weak self] ports in
+            Task { @MainActor [weak self] in self?.handleSerialPortsChanged(ports) }
+        }
         discoveryService.onDevicesChanged = { [weak self] devices in
             Task { @MainActor [weak self] in
                 self?.discoveredDevices = devices
-                if self?.useManualHost == false { self?.reconfigureTransport() }
+                if self?.useManualHost == false && self?.activeTransportIsSerial == false {
+                    self?.reconfigureTransport()
+                }
             }
         }
     }

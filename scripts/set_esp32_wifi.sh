@@ -21,9 +21,10 @@ fi
 
 echo "==> Updating Wi-Fi on $PORT (SSID: $SSID)..."
 python3 - "$PORT" "$SSID" "$PASS" <<'PY'
-import glob, os, sys, termios, time
+import fcntl, os, struct, sys, termios, time
 
 port, ssid, pwd = sys.argv[1], sys.argv[2], sys.argv[3]
+IOSSIOSPEED = 0x80085402
 fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
 try:
     attrs = termios.tcgetattr(fd)
@@ -35,16 +36,21 @@ try:
     attrs[5] = termios.B230400
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
     time.sleep(1.8)
-    # If ESP32 was in binary USB-Serial mode (230400), switch it back to Wi-Fi mode first.
-    os.write(fd, bytes([0x07, 0x00, 0x00, 0x00, 0x00]))
-    time.sleep(0.4)
+    # If ESP32 was in binary USB-Serial mode (460800), switch it back to Wi-Fi mode first.
+    try:
+        fcntl.ioctl(fd, IOSSIOSPEED, struct.pack("Q", 460800))
+        os.write(fd, bytes([0x07, 0x00, 0x00, 0x00, 0x00]))
+        time.sleep(0.4)
+    except OSError:
+        os.write(fd, bytes([0x07, 0x00, 0x00, 0x00, 0x00]))
+        time.sleep(0.4)
 
     attrs[4] = termios.B115200
     attrs[5] = termios.B115200
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
     time.sleep(1.5)
     termios.tcflush(fd, termios.TCIFLUSH)
-    os.write(fd, f"WIFI_SET:{ssid}\t{pwd}\n".encode("utf-8"))
+    os.write(fd, f"\nWIFI_SET:{ssid}\t{pwd}\n".encode("utf-8"))
 
     deadline = time.time() + 4.0
     buf = ""

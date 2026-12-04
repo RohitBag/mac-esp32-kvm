@@ -7,6 +7,7 @@
 class BleHidStealth {
 public:
     void begin(bool serialLogEnabled = true);
+    void setSerialLogEnabled(bool enabled) { serialLogEnabled_ = enabled; }
     void update();
     bool isConnected() const;
     uint16_t connIntervalUnits() const { return connIntervalUnits_; }

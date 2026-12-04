@@ -71,13 +71,15 @@ public:
         owner_->connIntervalUnits_ = connInfo.getConnInterval();
         owner_->connectedAtMs_ = millis();
         owner_->paramRetryStage_ = 0;
-        owner_->requestConnParams(6, 9);
+        owner_->requestConnParams(6, 6);
     }
 
     void onAuthenticationComplete(NimBLEConnInfo& connInfo) override {
         owner_->connHandle_ = connInfo.getConnHandle();
         owner_->connIntervalUnits_ = connInfo.getConnInterval();
-        owner_->requestConnParams(6, 9);
+        owner_->connectedAtMs_ = millis();
+        owner_->paramRetryStage_ = 0;
+        owner_->requestConnParams(6, 6);
     }
 
     void onConnParamsUpdate(NimBLEConnInfo& connInfo) override {
@@ -138,13 +140,18 @@ void BleHidStealth::update() {
     const uint32_t elapsed = millis() - connectedAtMs_;
     if (paramRetryStage_ == 0 && elapsed >= 2000) {
         paramRetryStage_ = 1;
-        if (connIntervalUnits_ > 10) {
-            requestConnParams(6, 12);  // Fallback: 7.5-15ms
+        if (connIntervalUnits_ > 6) {
+            requestConnParams(6, 8);   // Stage 0 fallback: 7.5-10ms
         }
     } else if (paramRetryStage_ == 1 && elapsed >= 4500) {
         paramRetryStage_ = 2;
+        if (connIntervalUnits_ > 10) {
+            requestConnParams(6, 12);  // Stage 1 fallback: 7.5-15ms
+        }
+    } else if (paramRetryStage_ == 2 && elapsed >= 7000) {
+        paramRetryStage_ = 3;
         if (connIntervalUnits_ > 14) {
-            requestConnParams(8, 16);  // Secondary fallback: 10-20ms
+            requestConnParams(8, 16);  // Stage 2 fallback: 10-20ms
         }
     }
 }
@@ -153,7 +160,7 @@ void BleHidStealth::requestConnParams(uint16_t minUnits, uint16_t maxUnits) {
     if (!server_ || connHandle_ == BLE_HS_CONN_HANDLE_NONE) {
         return;
     }
-    server_->updateConnParams(connHandle_, minUnits, maxUnits, 0, 200);
+    server_->updateConnParams(connHandle_, minUnits, maxUnits, 0, 400);
 }
 
 bool BleHidStealth::isConnected() const {

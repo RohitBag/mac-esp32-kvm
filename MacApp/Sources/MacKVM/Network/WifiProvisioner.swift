@@ -59,9 +59,24 @@ public enum WifiProvisioner {
 
         // Opening USB-UART resets many ESP32 boards; allow ~1.8s to finish booting.
         Thread.sleep(forTimeInterval: 1.8)
+        // If ESP32 was in binary USB-Serial mode (460800), switch it back to Wi-Fi mode first.
+        var highSpeed = speed_t(USBSerialTransport.defaultBaudRate)
+        if ioctl(fd, 0x80085402, &highSpeed) == 0 {
+            let wifiModePkt = [UInt8](KVMPacket.setTransportMode(serialEnabled: false))
+            _ = wifiModePkt.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+            tcdrain(fd)
+            Thread.sleep(forTimeInterval: 0.45)
+        }
+        if tcgetattr(fd, &options) == 0 {
+            cfmakeraw(&options)
+            cfsetspeed(&options, speed_t(B115200))
+            options.c_cflag |= tcflag_t(CLOCAL | CREAD)
+            tcsetattr(fd, TCSANOW, &options)
+        }
+        Thread.sleep(forTimeInterval: 1.2)
         tcflush(fd, TCIFLUSH)
 
-        let command = "WIFI_SET:\(ssid)\t\(password)\n"
+        let command = "\nWIFI_SET:\(ssid)\t\(password)\n"
         let bytes = Array(command.utf8)
         let written = bytes.withUnsafeBytes { buf in
             Darwin.write(fd, buf.baseAddress, buf.count)
